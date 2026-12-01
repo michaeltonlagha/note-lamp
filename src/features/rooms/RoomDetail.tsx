@@ -83,16 +83,29 @@ export default function RoomDetail({ navigate, roomId }: RoomDetailProps) {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Realtime: new, edited, or deleted posts appear instantly
   useEffect(() => {
-    const interval = setInterval(async () => {
-      const { data } = await supabase
-        .from('reading_room_posts')
-        .select('*')
-        .eq('room_id', roomId)
-        .order('created_at', { ascending: false });
-      if (data) setPosts(data as unknown as RoomPost[]);
-    }, 15000);
-    return () => clearInterval(interval);
+    const channel = supabase
+      .channel(`room-posts-${roomId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'reading_room_posts', filter: `room_id=eq.${roomId}` },
+        () => {
+          (async () => {
+            const { data } = await supabase
+              .from('reading_room_posts')
+              .select('*')
+              .eq('room_id', roomId)
+              .order('created_at', { ascending: false });
+            if (data) setPosts(data as unknown as RoomPost[]);
+          })();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [roomId]);
 
   const updateProgress = async (delta: number) => {
